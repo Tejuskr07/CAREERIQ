@@ -2,19 +2,32 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Sparkles, Menu, X, ArrowRight, ShieldCheck, GraduationCap } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Menu, X, ArrowRight, LogOut } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useStudentStore } from "@/store/useStudent";
+import { createClient } from "@/lib/supabase/client";
 
 export function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { userId, studentName, clearAuthSession } = useStudentStore();
 
   const navLinks = [
     { href: "/#how-it-works", label: "How It Works" },
     { href: "/#features", label: "Features" },
     { href: "/lecturer", label: "For Lecturers" },
   ];
+
+  const handleSignOut = async () => {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    clearAuthSession();
+    setMobileMenuOpen(false);
+    router.push("/login");
+    router.refresh();
+  };
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border/80 bg-white/95 backdrop-blur-md">
@@ -52,12 +65,28 @@ export function Navbar() {
 
         {/* Actions */}
         <div className="hidden sm:flex items-center gap-3">
-          <Link
-            href="/login"
-            className="text-xs font-semibold text-ink-700 hover:text-ink-900 px-3 py-2 rounded-lg transition-colors"
-          >
-            Log in
-          </Link>
+          {userId ? (
+            <>
+              <span className="text-xs font-medium text-ink-500 hidden lg:inline">
+                {studentName}
+              </span>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="text-xs font-semibold text-ink-700 hover:text-coral px-3 py-2 rounded-lg transition-colors flex items-center gap-1"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign out</span>
+              </button>
+            </>
+          ) : (
+            <Link
+              href="/login"
+              className="text-xs font-semibold text-ink-700 hover:text-ink-900 px-3 py-2 rounded-lg transition-colors"
+            >
+              Log in
+            </Link>
+          )}
           <Link
             href="/dashboard"
             className="text-xs font-semibold px-4 py-2 rounded-xl bg-primary text-white shadow-sm hover:bg-primary-dark transition-all flex items-center gap-1.5"
@@ -92,13 +121,23 @@ export function Navbar() {
             </Link>
           ))}
           <div className="pt-4 border-t border-slate-100 flex flex-col gap-2">
-            <Link
-              href="/login"
-              onClick={() => setMobileMenuOpen(false)}
-              className="w-full text-center py-2 text-sm font-semibold text-ink-700 bg-slate-50 rounded-xl"
-            >
-              Log in
-            </Link>
+            {userId ? (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="w-full text-center py-2 text-sm font-semibold text-coral bg-red-50 rounded-xl"
+              >
+                Sign out ({studentName})
+              </button>
+            ) : (
+              <Link
+                href="/login"
+                onClick={() => setMobileMenuOpen(false)}
+                className="w-full text-center py-2 text-sm font-semibold text-ink-700 bg-slate-50 rounded-xl"
+              >
+                Log in
+              </Link>
+            )}
             <Link
               href="/dashboard"
               onClick={() => setMobileMenuOpen(false)}

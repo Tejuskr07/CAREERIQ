@@ -1,29 +1,151 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ClassHeatmap } from "@/components/charts/ClassHeatmap";
+import { createClient } from "@/lib/supabase/client";
 import {
-  GraduationCap,
-  Users,
-  AlertTriangle,
-  Lightbulb,
   ArrowRight,
-  TrendingDown,
   Clock,
   Sparkles,
-  Layers,
-  CheckCircle2,
 } from "lucide-react";
 
-export default function LecturerOverviewPage() {
-  const [selectedClass, setSelectedClass] = useState("BCS506-A");
+interface CohortClassRow {
+  id: string;
+  name: string;
+  total_enrolled: number;
+  diagnostic_completed_count: number;
+  avg_readiness: number;
+  top_cohort_gap: string;
+  top_cohort_gap_pct: number;
+  overconfidence_share: number;
+}
 
-  const classes = [
-    { id: "BCS506-A", name: "Section A · V Sem CSE (60 Students)" },
-    { id: "BCS506-B", name: "Section B · V Sem CSE (58 Students)" },
-    { id: "BCS506-C", name: "Section C · V Sem CSE (62 Students)" },
-  ];
+interface CohortSkillSnapshotRow {
+  skill_name: string;
+  critical_count: number;
+  emerging_count: number;
+  ready_count: number;
+  overconfident_pct: number;
+  blindspot_status: string;
+}
+
+const FALLBACK_CLASSES: CohortClassRow[] = [
+  {
+    id: "BCS506-A",
+    name: "Section A · V Sem CSE (60 Students)",
+    total_enrolled: 60,
+    diagnostic_completed_count: 56,
+    avg_readiness: 58.4,
+    top_cohort_gap: "SQL Windowing",
+    top_cohort_gap_pct: 42,
+    overconfidence_share: 34,
+  },
+  {
+    id: "BCS506-B",
+    name: "Section B · V Sem CSE (58 Students)",
+    total_enrolled: 58,
+    diagnostic_completed_count: 52,
+    avg_readiness: 61.8,
+    top_cohort_gap: "Business Statistics",
+    top_cohort_gap_pct: 36,
+    overconfidence_share: 28,
+  },
+  {
+    id: "BCS506-C",
+    name: "Section C · V Sem CSE (62 Students)",
+    total_enrolled: 62,
+    diagnostic_completed_count: 57,
+    avg_readiness: 55.2,
+    top_cohort_gap: "System Design",
+    top_cohort_gap_pct: 45,
+    overconfidence_share: 39,
+  },
+];
+
+export default function LecturerOverviewPage() {
+  const [classes, setClasses] = useState<CohortClassRow[]>(FALLBACK_CLASSES);
+  const [selectedClass, setSelectedClass] = useState("BCS506-A");
+  const [snapshots, setSnapshots] = useState<CohortSkillSnapshotRow[]>([]);
+
+  useEffect(() => {
+    const loadClasses = async () => {
+      const supabase = createClient();
+      const { data } = await supabase
+        .from("cohort_classes")
+        .select("*")
+        .order("id");
+      if (data && data.length > 0) {
+        setClasses(data);
+      }
+    };
+    void loadClasses();
+  }, []);
+
+  useEffect(() => {
+    const loadSnapshots = async () => {
+      const supabase = createClient();
+      const { data } = await supabase
+        .from("cohort_skill_snapshots")
+        .select("*")
+        .eq("class_id", selectedClass)
+        .order("id");
+      if (data) {
+        setSnapshots(data);
+      }
+    };
+    void loadSnapshots();
+  }, [selectedClass]);
+
+  const activeClass =
+    classes.find((c) => c.id === selectedClass) ?? classes[0];
+
+  const heatmapData =
+    snapshots.length > 0
+      ? snapshots.map((s) => {
+          const total = Math.max(
+            1,
+            s.critical_count + s.emerging_count + s.ready_count
+          );
+          return {
+            skill: s.skill_name,
+            buckets: [
+              {
+                label: "Critical (<40%)",
+                count: s.critical_count,
+                percentage: Math.round((s.critical_count / total) * 100),
+              },
+              {
+                label: "Emerging (40-70%)",
+                count: s.emerging_count,
+                percentage: Math.round((s.emerging_count / total) * 100),
+              },
+              {
+                label: "Ready (70-100%)",
+                count: s.ready_count,
+                percentage: Math.round((s.ready_count / total) * 100),
+              },
+            ],
+          };
+        })
+      : undefined;
+
+  const overconfidenceItems =
+    snapshots.length > 0
+      ? [...snapshots]
+          .sort((a, b) => b.overconfident_pct - a.overconfident_pct)
+          .slice(0, 4)
+          .map((s) => ({
+            skill: s.skill_name,
+            overPercent: s.overconfident_pct,
+            status: s.blindspot_status,
+          }))
+      : [
+          { skill: "SQL Window Functions", overPercent: 46, status: "Critical Blindspot" },
+          { skill: "Business Statistics & Hypothesis Testing", overPercent: 38, status: "High Blindspot" },
+          { skill: "Data Visualization & Dashboard Design", overPercent: 24, status: "Moderate" },
+          { skill: "Python Analytics (Pandas Vectorization)", overPercent: 18, status: "Low Blindspot" },
+        ];
 
   return (
     <div className="flex-1 bg-paper min-h-screen p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-8">
@@ -74,7 +196,7 @@ export default function LecturerOverviewPage() {
             Avg Cohort Readiness
           </span>
           <div className="font-mono font-bold text-3xl text-ink-900">
-            58.4%
+            {Number(activeClass.avg_readiness).toFixed(1)}%
           </div>
           <span className="text-[11px] font-mono text-teal block font-medium">
             +3.2% vs last assessment
@@ -86,10 +208,10 @@ export default function LecturerOverviewPage() {
             Total Enrolled
           </span>
           <div className="font-mono font-bold text-3xl text-ink-900">
-            60 Students
+            {activeClass.total_enrolled} Students
           </div>
           <span className="text-[11px] text-ink-500 block">
-            56 completed Review 1 diagnostic
+            {activeClass.diagnostic_completed_count} completed Review 1 diagnostic
           </span>
         </div>
 
@@ -98,10 +220,10 @@ export default function LecturerOverviewPage() {
             Top Cohort Gap
           </span>
           <div className="font-mono font-bold text-2xl text-coral truncate">
-            SQL Windowing
+            {activeClass.top_cohort_gap}
           </div>
           <span className="text-[11px] text-coral font-medium block">
-            42% cohort deficit below target
+            {activeClass.top_cohort_gap_pct}% cohort deficit below target
           </span>
         </div>
 
@@ -110,7 +232,7 @@ export default function LecturerOverviewPage() {
             Overconfidence Share
           </span>
           <div className="font-mono font-bold text-3xl text-amber-600">
-            34%
+            {activeClass.overconfidence_share}%
           </div>
           <span className="text-[11px] text-amber-700 font-medium block">
             Overestimated ability by &gt;15 pts
@@ -131,11 +253,11 @@ export default function LecturerOverviewPage() {
         </div>
 
         <h3 className="font-heading font-extrabold text-xl text-ink-900">
-          Teach This Next: Advanced Relational SQL &amp; CTE Aggregations
+          Teach This Next: {activeClass.top_cohort_gap} Remediation Lab
         </h3>
 
         <p className="text-xs sm:text-sm text-ink-700 leading-relaxed max-w-4xl">
-          Addressing SQL query optimizations in a single 30-minute interactive lab slot delivers the highest aggregate gain for Section {selectedClass}, resolving the core bottleneck for 38 out of 60 students currently targeting Data &amp; Software Engineering roles.
+          Addressing {activeClass.top_cohort_gap} in a single 30-minute interactive lab slot delivers the highest aggregate gain for Section {selectedClass}, resolving the core bottleneck across {activeClass.total_enrolled} enrolled students.
         </p>
 
         <div className="pt-2 flex items-center gap-3">
@@ -166,7 +288,7 @@ export default function LecturerOverviewPage() {
           </p>
         </div>
 
-        <ClassHeatmap totalStudents={60} />
+        <ClassHeatmap data={heatmapData} totalStudents={activeClass.total_enrolled} />
       </div>
 
       {/* Overrating Share Per Skill (Slide 10) */}
@@ -181,12 +303,7 @@ export default function LecturerOverviewPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {[
-            { skill: "SQL Window Functions", overPercent: 46, status: "Critical Blindspot" },
-            { skill: "Business Statistics & Hypothesis Testing", overPercent: 38, status: "High Blindspot" },
-            { skill: "Data Visualization & Dashboard Design", overPercent: 24, status: "Moderate" },
-            { skill: "Python Analytics (Pandas Vectorization)", overPercent: 18, status: "Low Blindspot" },
-          ].map((item, idx) => (
+          {overconfidenceItems.map((item, idx) => (
             <div key={idx} className="p-4 rounded-2xl bg-paper border border-border flex items-center justify-between">
               <div>
                 <strong className="text-xs font-bold text-ink-900 block">{item.skill}</strong>

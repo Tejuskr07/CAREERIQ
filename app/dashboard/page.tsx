@@ -34,6 +34,7 @@ export default function DashboardPage() {
     ratings,
     completedTaskIds,
     toggleTaskCompletion,
+    assessmentHistory,
   } = useStudentStore();
 
   const currentRole = getCurrentRole();
@@ -142,7 +143,11 @@ export default function DashboardPage() {
                 </span>
               </div>
 
-              <ProgressHistoryChart currentScore={readiness.readinessScore} height={190} />
+              <ProgressHistoryChart
+                currentScore={readiness.readinessScore}
+                history={assessmentHistory}
+                height={190}
+              />
             </div>
 
             {/* Confidence Calibration mini-card */}

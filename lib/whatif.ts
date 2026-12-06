@@ -1,4 +1,5 @@
-import { SkillRequirement, calculateReadiness, ReadinessResult } from "./scoring";
+import { calculateReadiness } from "./scoring.ts";
+import type { SkillRequirement, ReadinessResult } from "./scoring.ts";
 
 export interface RoleDefinition {
   id: string;
@@ -38,18 +39,19 @@ export function simulateSkillChange(
   role: RoleDefinition,
   currentRatings: Record<string, { measured: number; self?: number }>,
   skillIdToChange: string,
-  newMeasuredLevel: number
+  newMeasuredLevel: number,
 ): WhatIfSimulation {
   const baselineResult = calculateReadiness(role.skills, currentRatings);
   const baselineReadiness = baselineResult.readinessScore;
 
-  const simulatedRatings: Record<string, { measured: number; self?: number }> = {
-    ...currentRatings,
-    [skillIdToChange]: {
-      ...currentRatings[skillIdToChange],
-      measured: newMeasuredLevel,
-    },
-  };
+  const simulatedRatings: Record<string, { measured: number; self?: number }> =
+    {
+      ...currentRatings,
+      [skillIdToChange]: {
+        ...currentRatings[skillIdToChange],
+        measured: newMeasuredLevel,
+      },
+    };
 
   const simulatedResult = calculateReadiness(role.skills, simulatedRatings);
   const simulatedReadiness = simulatedResult.readinessScore;
@@ -74,7 +76,7 @@ export function simulateSkillChange(
  */
 export function rankCloseRoles(
   allRoles: RoleDefinition[],
-  userRatings: Record<string, { measured: number; self?: number }>
+  userRatings: Record<string, { measured: number; self?: number }>,
 ): CloseRoleMatch[] {
   return allRoles
     .map((role) => {

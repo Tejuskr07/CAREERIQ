@@ -2,15 +2,34 @@
 
 import React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useStudentStore } from "@/store/useStudent";
-import { Briefcase, ChevronDown, User, Bell } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { Briefcase, ChevronDown, LogOut } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function AppHeader() {
-  const { selectedRoleId, setSelectedRole, getAllRoles, getReadiness, studentName, studentUsn } = useStudentStore();
+  const router = useRouter();
+  const {
+    selectedRoleId,
+    setSelectedRole,
+    getAllRoles,
+    getReadiness,
+    studentName,
+    studentUsn,
+    userId,
+    clearAuthSession,
+  } = useStudentStore();
   const roles = getAllRoles();
-  const currentRole = roles.find((r) => r.id === selectedRoleId) || roles[0];
   const readiness = getReadiness();
+
+  const handleSignOut = async () => {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    clearAuthSession();
+    router.push("/login");
+    router.refresh();
+  };
 
   return (
     <div className="bg-white border-b border-border px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4 sticky top-16 z-30">
@@ -63,12 +82,23 @@ export function AppHeader() {
         {/* User badge */}
         <div className="flex items-center gap-2 pl-2 border-l border-border">
           <div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-xs">
-            {studentName.charAt(0)}
+            {studentName.charAt(0).toUpperCase()}
           </div>
           <div className="hidden lg:block text-left text-xs leading-tight">
             <div className="font-semibold text-ink-900">{studentName}</div>
             <div className="text-[10px] text-ink-500 font-mono">{studentUsn}</div>
           </div>
+          {userId && (
+            <button
+              type="button"
+              onClick={handleSignOut}
+              title="Sign out"
+              className="ml-1 p-1.5 rounded-lg text-ink-500 hover:text-coral hover:bg-red-50 transition-colors"
+              aria-label="Sign out"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
     </div>

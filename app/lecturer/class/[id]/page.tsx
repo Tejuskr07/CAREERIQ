@@ -1,9 +1,10 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Users, Search, Download, CheckCircle2, AlertTriangle, AlertCircle } from "lucide-react";
+import { ArrowLeft, Download } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 
 interface StudentRosterRow {
   usn: string;
@@ -15,7 +16,7 @@ interface StudentRosterRow {
   gapScore: number;
 }
 
-const ROSTER_MOCK: StudentRosterRow[] = [
+const ROSTER_FALLBACK: StudentRosterRow[] = [
   {
     usn: "1BY23CS042",
     name: "Aarav Sharma",
@@ -28,7 +29,7 @@ const ROSTER_MOCK: StudentRosterRow[] = [
   {
     usn: "1BY23CS015",
     name: "Ananya Rao",
-    targetRole: "Full-Stack Engineer",
+    targetRole: "Full-Stack Software Engineer",
     readiness: 74,
     topGapSkill: "System Design",
     calibrationStatus: "Well Calibrated",
@@ -37,7 +38,7 @@ const ROSTER_MOCK: StudentRosterRow[] = [
   {
     usn: "1BY23CS028",
     name: "Chetan Kumar",
-    targetRole: "ML Engineer",
+    targetRole: "Machine Learning Engineer",
     readiness: 62,
     topGapSkill: "MLOps Pipelines",
     calibrationStatus: "Underconfident",
@@ -46,7 +47,7 @@ const ROSTER_MOCK: StudentRosterRow[] = [
   {
     usn: "1BY23CS033",
     name: "Diya Patil",
-    targetRole: "Cloud DevOps",
+    targetRole: "Cloud DevOps Engineer",
     readiness: 48,
     topGapSkill: "Docker & Kubernetes",
     calibrationStatus: "Overconfident",
@@ -65,7 +66,39 @@ const ROSTER_MOCK: StudentRosterRow[] = [
 
 export default function ClassDetailPage() {
   const params = useParams();
-  const classId = params?.id || "BCS506-A";
+  const classId = (Array.isArray(params?.id) ? params.id[0] : params?.id) || "BCS506-A";
+  const [roster, setRoster] = useState<StudentRosterRow[]>(ROSTER_FALLBACK);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const loadRoster = async () => {
+      const supabase = createClient();
+      const { data } = await supabase
+        .from("cohort_students")
+        .select("usn, name, readiness_score, top_gap_skill, calibration_status, gap_score, roles(title)")
+        .eq("class_id", classId)
+        .order("usn");
+
+      if (data && data.length > 0) {
+        setRoster(
+          data.map((row) => {
+            const roleObj = row.roles as { title?: string } | null;
+            return {
+              usn: row.usn,
+              name: row.name,
+              targetRole: roleObj?.title ?? "Data Analyst",
+              readiness: row.readiness_score,
+              topGapSkill: row.top_gap_skill,
+              calibrationStatus: row.calibration_status as StudentRosterRow["calibrationStatus"],
+              gapScore: row.gap_score,
+            };
+          })
+        );
+      }
+      setLoading(false);
+    };
+    void loadRoster();
+  }, [classId]);
 
   return (
     <div className="flex-1 bg-paper min-h-screen p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-8">
@@ -106,6 +139,9 @@ export default function ClassDetailPage() {
 
       {/* Roster Table */}
       <div className="bg-white rounded-3xl border border-border shadow-sm p-6 space-y-4">
+        {loading && (
+          <div className="text-xs text-ink-500">Syncing student roster from Supabase...</div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 border-b border-border text-ink-500 font-semibold uppercase tracking-wider">
@@ -120,7 +156,7 @@ export default function ClassDetailPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {ROSTER_MOCK.map((student) => (
+              {roster.map((student) => (
                 <tr key={student.usn} className="hover:bg-slate-50">
                   <td className="py-3.5 px-4 font-mono font-bold text-ink-900">{student.usn}</td>
                   <td className="py-3.5 px-3 font-semibold text-ink-900">{student.name}</td>

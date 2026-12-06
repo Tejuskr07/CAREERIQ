@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
+import { SupabaseHydrator } from "@/components/layout/SupabaseHydrator";
 
 export const metadata: Metadata = {
   title: "CAREERIQ | AI-Based Student Skill Gap & Career Readiness Platform",
@@ -25,6 +26,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen flex flex-col font-sans bg-paper text-ink-900 antialiased">
+        <SupabaseHydrator />
         <Navbar />
         <div className="flex-1 flex flex-col">{children}</div>
         <Footer />

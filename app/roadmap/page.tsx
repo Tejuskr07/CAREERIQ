@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { TaskCard } from "@/components/cards/TaskCard";
 import { FormulaBlock } from "@/components/ui/FormulaBlock";
@@ -39,6 +39,11 @@ export default function RoadmapPage() {
   const [classMin, setClassMin] = useState(classBudgetMinutes);
   const [selfMin, setSelfMin] = useState(selfStudyBudgetMinutes);
   const [showStepViewer, setShowStepViewer] = useState(true);
+
+  useEffect(() => {
+    setClassMin(classBudgetMinutes);
+    setSelfMin(selfStudyBudgetMinutes);
+  }, [classBudgetMinutes, selfStudyBudgetMinutes]);
 
   // Compute greedy roadmap
   const roadmap = generateGreedyRoadmap(

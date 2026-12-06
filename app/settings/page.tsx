@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useStudentStore } from "@/store/useStudent";
 import { User, Shield, Clock, RotateCcw, Save, CheckCircle2 } from "lucide-react";
@@ -18,6 +18,11 @@ export default function SettingsPage() {
   const [classMin, setClassMin] = useState(classBudgetMinutes);
   const [selfMin, setSelfMin] = useState(selfStudyBudgetMinutes);
   const [savedSuccess, setSavedSuccess] = useState(false);
+
+  useEffect(() => {
+    setClassMin(classBudgetMinutes);
+    setSelfMin(selfStudyBudgetMinutes);
+  }, [classBudgetMinutes, selfStudyBudgetMinutes]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();

@@ -13,10 +13,15 @@ import {
 
 interface ProgressHistoryChartProps {
   currentScore: number;
+  history?: { week: string; score: number }[];
   height?: number;
 }
 
-export function ProgressHistoryChart({ currentScore, height = 220 }: ProgressHistoryChartProps) {
+export function ProgressHistoryChart({
+  currentScore,
+  history,
+  height = 220,
+}: ProgressHistoryChartProps) {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -31,13 +36,16 @@ export function ProgressHistoryChart({ currentScore, height = 220 }: ProgressHis
     );
   }
 
-  const data = [
-    { week: "Week 1", score: 38 },
-    { week: "Week 2", score: 44 },
-    { week: "Week 3", score: 49 },
-    { week: "Week 4", score: 52 },
-    { week: "Current", score: currentScore },
-  ];
+  const data =
+    history && history.length > 0
+      ? [...history, { week: "Current", score: currentScore }]
+      : [
+          { week: "Week 1", score: 38 },
+          { week: "Week 2", score: 44 },
+          { week: "Week 3", score: 49 },
+          { week: "Week 4", score: 52 },
+          { week: "Current", score: currentScore },
+        ];
 
   return (
     <div className="w-full" style={{ height }}>

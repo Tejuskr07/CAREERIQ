@@ -1,4 +1,5 @@
-import { SkillRequirement, calculateGap } from "./scoring";
+import { calculateGap } from "./scoring.ts";
+import type { SkillRequirement } from "./scoring.ts";
 
 export interface LearningTask {
   id: string;
@@ -10,7 +11,12 @@ export interface LearningTask {
   durationMinutes: number;
   levelGain: number; // How many points this task adds to the skill
   difficulty: "Beginner" | "Intermediate" | "Advanced";
-  resourceType: "Lab" | "Problem Set" | "Video & Notes" | "Project Mini-Sprint" | "Interactive Exercise";
+  resourceType:
+    | "Lab"
+    | "Problem Set"
+    | "Video & Notes"
+    | "Project Mini-Sprint"
+    | "Interactive Exercise";
   llmRationale?: string;
 }
 
@@ -48,12 +54,13 @@ export function calculateTaskEfficiency(
   task: LearningTask,
   currentLevel: number,
   requiredLevel: number,
-  skillWeight: number
+  skillWeight: number,
 ): { value: number; efficiency: number; effectiveGain: number } {
   const currentGap = calculateGap(requiredLevel, currentLevel);
   const effectiveGain = Math.min(task.levelGain, currentGap);
   const value = skillWeight * effectiveGain;
-  const efficiency = task.durationMinutes > 0 ? value / task.durationMinutes : 0;
+  const efficiency =
+    task.durationMinutes > 0 ? value / task.durationMinutes : 0;
   return { value, efficiency, effectiveGain };
 }
 
@@ -66,7 +73,7 @@ export function generateGreedyRoadmap(
   requirements: SkillRequirement[],
   currentRatings: Record<string, { measured: number }>,
   availableTasks: LearningTask[],
-  budgets: { classMinutes: number; selfStudyMinutes: number }
+  budgets: { classMinutes: number; selfStudyMinutes: number },
 ): RoadmapPlan {
   const totalBudget = budgets.classMinutes + budgets.selfStudyMinutes;
   let remainingClass = budgets.classMinutes;
@@ -93,11 +100,17 @@ export function generateGreedyRoadmap(
   while (remainingTasks.length > 0) {
     let bestIndex = -1;
     let bestEfficiency = -1;
-    let bestEvaluation: { value: number; efficiency: number; effectiveGain: number; gapBefore: number } | null = null;
+    let bestEvaluation: {
+      value: number;
+      efficiency: number;
+      effectiveGain: number;
+      gapBefore: number;
+    } | null = null;
 
     for (let i = 0; i < remainingTasks.length; i++) {
       const task = remainingTasks[i];
-      const budgetForCategory = task.category === "Class" ? remainingClass : remainingSelf;
+      const budgetForCategory =
+        task.category === "Class" ? remainingClass : remainingSelf;
 
       if (task.durationMinutes > budgetForCategory) {
         continue; // Doesn't fit in remaining time budget
@@ -111,7 +124,12 @@ export function generateGreedyRoadmap(
       // If gap is already 0, task yields 0 value
       if (gapBefore <= 0) continue;
 
-      const evalResult = calculateTaskEfficiency(task, currLevel, reqLevel, weight);
+      const evalResult = calculateTaskEfficiency(
+        task,
+        currLevel,
+        reqLevel,
+        weight,
+      );
 
       if (evalResult.efficiency > bestEfficiency && evalResult.value > 0) {
         bestEfficiency = evalResult.efficiency;
@@ -130,7 +148,8 @@ export function generateGreedyRoadmap(
     const newLevel = Math.min(100, prevLevel + picked.levelGain);
     currentLevels[picked.skillId] = newLevel;
 
-    const remainingBefore = picked.category === "Class" ? remainingClass : remainingSelf;
+    const remainingBefore =
+      picked.category === "Class" ? remainingClass : remainingSelf;
     if (picked.category === "Class") {
       remainingClass -= picked.durationMinutes;
     } else {
@@ -149,7 +168,8 @@ export function generateGreedyRoadmap(
       gapBefore: bestEvaluation.gapBefore,
       gapAfter: calculateGap(reqLevel, newLevel),
       remainingTimeBefore: remainingBefore,
-      remainingTimeAfter: picked.category === "Class" ? remainingClass : remainingSelf,
+      remainingTimeAfter:
+        picked.category === "Class" ? remainingClass : remainingSelf,
     });
   }
 

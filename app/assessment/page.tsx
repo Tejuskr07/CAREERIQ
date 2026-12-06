@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { SkillSlider } from "@/components/ui/SkillSlider";
 import { useStudentStore } from "@/store/useStudent";
+import { createClient } from "@/lib/supabase/client";
 import {
   CheckCircle2,
   Clock,
@@ -88,11 +89,41 @@ export default function AssessmentPage() {
   const [stage, setStage] = useState<"self-rate" | "quiz" | "results">("self-rate");
 
   // Quiz state
+  const [questions, setQuestions] = useState<Question[]>(SAMPLE_QUESTIONS);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
   const [timerSeconds, setTimerSeconds] = useState(180);
 
-  const currentQuestion = SAMPLE_QUESTIONS[currentQuestionIndex];
+  useEffect(() => {
+    const loadQuestions = async () => {
+      const roleSkillIds = currentRole.skills.map((s) => s.id);
+      const supabase = createClient();
+      const { data } = await supabase
+        .from("diagnostic_questions")
+        .select("*")
+        .in("skill_id", roleSkillIds);
+      if (data && data.length > 0) {
+        setQuestions(
+          data.map((q) => ({
+            id: q.id,
+            skillId: q.skill_id,
+            skillName: q.skill_name,
+            question: q.question,
+            codeSnippet: q.code_snippet ?? undefined,
+            options: Array.isArray(q.options)
+              ? q.options.filter((o): o is string => typeof o === "string")
+              : [],
+            correctIndex: q.correct_index,
+            explanation: q.explanation,
+          }))
+        );
+        setCurrentQuestionIndex(0);
+      }
+    };
+    void loadQuestions();
+  }, [currentRole]);
+
+  const currentQuestion = questions[currentQuestionIndex] ?? SAMPLE_QUESTIONS[0];
 
   const handleSelectOption = (index: number) => {
     setSelectedAnswers({
@@ -102,19 +133,11 @@ export default function AssessmentPage() {
   };
 
   const handleNextQuestion = () => {
-    if (currentQuestionIndex < SAMPLE_QUESTIONS.length - 1) {
+    if (currentQuestionIndex < questions.length - 1) {
       setCurrentQuestionIndex(currentQuestionIndex + 1);
     } else {
-      // Calculate scores
-      let correctCount = 0;
-      SAMPLE_QUESTIONS.forEach((q) => {
-        if (selectedAnswers[q.id] === q.correctIndex) {
-          correctCount++;
-        }
-      });
-
       // Update measured ratings based on answers
-      SAMPLE_QUESTIONS.forEach((q) => {
+      questions.forEach((q) => {
         const isCorrect = selectedAnswers[q.id] === q.correctIndex;
         const currentMeasured = ratings[q.skillId]?.measured ?? 50;
         const newMeasured = isCorrect
@@ -123,7 +146,7 @@ export default function AssessmentPage() {
         setMeasuredRating(q.skillId, newMeasured);
       });
 
-      completeAssessment();
+      completeAssessment(selectedAnswers);
       setStage("results");
     }
   };
@@ -232,7 +255,7 @@ export default function AssessmentPage() {
             <div className="bg-white p-6 rounded-3xl border border-border shadow-sm flex items-center justify-between">
               <div>
                 <span className="text-xs font-semibold text-primary uppercase tracking-wider">
-                  Diagnostic Quiz Question {currentQuestionIndex + 1} of {SAMPLE_QUESTIONS.length}
+                  Diagnostic Quiz Question {currentQuestionIndex + 1} of {questions.length}
                 </span>
                 <h3 className="font-heading font-bold text-base text-ink-900 mt-1">
                   Topic: {currentQuestion.skillName}
@@ -290,7 +313,7 @@ export default function AssessmentPage() {
 
               <div className="flex items-center justify-between pt-4 border-t border-slate-100">
                 <span className="text-xs text-ink-500">
-                  {Object.keys(selectedAnswers).length} of {SAMPLE_QUESTIONS.length} answered
+                  {Object.keys(selectedAnswers).length} of {questions.length} answered
                 </span>
 
                 <button
@@ -300,7 +323,7 @@ export default function AssessmentPage() {
                   className="px-6 py-2.5 rounded-xl bg-primary text-white text-xs font-semibold disabled:opacity-40 disabled:pointer-events-none hover:bg-primary-dark transition-all flex items-center gap-1.5"
                 >
                   <span>
-                    {currentQuestionIndex < SAMPLE_QUESTIONS.length - 1 ? "Next Question" : "Submit & Finish"}
+                    {currentQuestionIndex < questions.length - 1 ? "Next Question" : "Submit & Finish"}
                   </span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
@@ -328,7 +351,7 @@ export default function AssessmentPage() {
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 max-w-md mx-auto text-xs text-ink-700 text-left space-y-2">
               <div className="flex justify-between">
                 <span>Validated Questions:</span>
-                <strong className="font-mono">{SAMPLE_QUESTIONS.length}/{SAMPLE_QUESTIONS.length}</strong>
+                <strong className="font-mono">{questions.length}/{questions.length}</strong>
               </div>
               <div className="flex justify-between">
                 <span>Benchmark Role:</span>
