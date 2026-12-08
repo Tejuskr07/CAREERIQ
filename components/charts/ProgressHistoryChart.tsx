@@ -37,8 +37,10 @@ export function ProgressHistoryChart({
   }
 
   const data =
-    history && history.length > 0
-      ? [...history, { week: "Current", score: currentScore }]
+    history !== undefined
+      ? history.length > 0
+        ? [...history, { week: "Current", score: currentScore }]
+        : [{ week: "Baseline", score: currentScore }]
       : [
           { week: "Week 1", score: 38 },
           { week: "Week 2", score: 44 },

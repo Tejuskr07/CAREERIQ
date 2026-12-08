@@ -176,6 +176,9 @@ export async function fetchStudentBootstrap(): Promise<SupabaseStudentSnapshot |
 export async function syncProfileFields(
   userId: string,
   fields: {
+    full_name?: string;
+    usn?: string | null;
+    class_section?: string;
     selected_role_id?: string;
     class_budget_minutes?: number;
     self_study_budget_minutes?: number;
@@ -183,18 +186,26 @@ export async function syncProfileFields(
     extracted_skills?: string[];
     assessment_completed?: boolean;
   }
-) {
+): Promise<{ error: string | null }> {
   const supabase = createClient();
-  const { error } = await supabase.from("profiles").update(fields).eq("id", userId);
+  const { error } = await supabase
+    .from("profiles")
+    .update({
+      ...fields,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", userId);
   if (error) {
     console.error("Failed to sync profile to Supabase:", error.message);
+    return { error: error.message };
   }
+  return { error: null };
 }
 
 export async function upsertSkillRatingsBatch(
   userId: string,
   ratings: StudentSkillRatingMap
-) {
+): Promise<{ error: string | null }> {
   const rows = Object.entries(ratings).map(([skill_id, val]) => ({
     user_id: userId,
     skill_id,
@@ -203,7 +214,7 @@ export async function upsertSkillRatingsBatch(
     updated_at: new Date().toISOString(),
   }));
 
-  if (rows.length === 0) return;
+  if (rows.length === 0) return { error: null };
 
   const supabase = createClient();
   const { error } = await supabase
@@ -211,7 +222,9 @@ export async function upsertSkillRatingsBatch(
     .upsert(rows, { onConflict: "user_id,skill_id" });
   if (error) {
     console.error("Failed to upsert skill ratings to Supabase:", error.message);
+    return { error: error.message };
   }
+  return { error: null };
 }
 
 export async function upsertSingleSkillRating(
@@ -267,7 +280,7 @@ export async function recordAssessmentAttemptInDb(
   readinessScore: number,
   calibrationScore: number,
   answers: Record<string, number>
-) {
+): Promise<{ error: string | null }> {
   const supabase = createClient();
   const { error } = await supabase.from("assessment_attempts").insert({
     user_id: userId,
@@ -278,7 +291,9 @@ export async function recordAssessmentAttemptInDb(
   });
   if (error) {
     console.error("Failed to record assessment attempt in Supabase:", error.message);
+    return { error: error.message };
   }
+  return { error: null };
 }
 
 export async function resetStudentDataInDb(

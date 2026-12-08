@@ -39,7 +39,14 @@ export default function SignupPage() {
       });
 
       if (error) {
-        setErrorMsg(error.message);
+        const lower = error.message.toLowerCase();
+        if (lower.includes("invalid") && lower.includes("email")) {
+          setErrorMsg(
+            `${error.message}. If Supabase email confirmation is enabled without Custom SMTP, use an authorized team email or disable "Confirm email" in Supabase Auth settings.`
+          );
+        } else {
+          setErrorMsg(error.message);
+        }
         setLoading(false);
         return;
       }

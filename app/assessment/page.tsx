@@ -77,9 +77,11 @@ export default function AssessmentPage() {
   const router = useRouter();
   const {
     getCurrentRole,
+    getReadiness,
+    getCalibration,
     ratings,
     setSelfRating,
-    setMeasuredRating,
+    setMeasuredRatingsBatch,
     completeAssessment,
   } = useStudentStore();
 
@@ -93,6 +95,7 @@ export default function AssessmentPage() {
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
   const [timerSeconds, setTimerSeconds] = useState(180);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     const loadQuestions = async () => {
@@ -132,24 +135,79 @@ export default function AssessmentPage() {
     });
   };
 
+  const submitQuiz = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+
+    // Aggregate performance per skill across all quiz questions
+    const perSkillStats: Record<string, { correct: number; total: number }> = {};
+    for (const q of questions) {
+      if (!perSkillStats[q.skillId]) {
+        perSkillStats[q.skillId] = { correct: 0, total: 0 };
+      }
+      perSkillStats[q.skillId].total += 1;
+      if (selectedAnswers[q.id] === q.correctIndex) {
+        perSkillStats[q.skillId].correct += 1;
+      }
+    }
+
+    const updatedRatings: Record<string, number> = {};
+    for (const [skillId, stats] of Object.entries(perSkillStats)) {
+      const currentMeasured = ratings[skillId]?.measured ?? 25;
+      if (stats.correct === stats.total) {
+        updatedRatings[skillId] = Math.min(100, Math.max(60, currentMeasured + 15));
+      } else if (stats.correct > 0) {
+        updatedRatings[skillId] = Math.min(100, currentMeasured + 5);
+      } else {
+        updatedRatings[skillId] = Math.max(20, currentMeasured - 10);
+      }
+    }
+
+    await setMeasuredRatingsBatch(updatedRatings);
+    await completeAssessment(selectedAnswers);
+    setIsSubmitting(false);
+    setStage("results");
+  };
+
+  useEffect(() => {
+    if (stage !== "quiz") return;
+    if (timerSeconds <= 0) {
+      void submitQuiz();
+      return;
+    }
+    const id = setInterval(() => {
+      setTimerSeconds((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage, timerSeconds]);
+
+  const handleStartQuiz = () => {
+    setSelectedAnswers({});
+    setCurrentQuestionIndex(0);
+    setTimerSeconds(Math.max(90, questions.length * 45));
+    setStage("quiz");
+  };
+
   const handleNextQuestion = () => {
     if (currentQuestionIndex < questions.length - 1) {
       setCurrentQuestionIndex(currentQuestionIndex + 1);
     } else {
-      // Update measured ratings based on answers
-      questions.forEach((q) => {
-        const isCorrect = selectedAnswers[q.id] === q.correctIndex;
-        const currentMeasured = ratings[q.skillId]?.measured ?? 50;
-        const newMeasured = isCorrect
-          ? Math.min(100, currentMeasured + 10)
-          : Math.max(20, currentMeasured - 5);
-        setMeasuredRating(q.skillId, newMeasured);
-      });
-
-      completeAssessment(selectedAnswers);
-      setStage("results");
+      void submitQuiz();
     }
   };
+
+  const formatClock = (secs: number) => {
+    const mins = Math.floor(secs / 60);
+    const rem = secs % 60;
+    return `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  };
+
+  const correctCount = questions.filter(
+    (q) => selectedAnswers[q.id] === q.correctIndex
+  ).length;
+  const latestReadiness = getReadiness();
+  const latestCalibration = getCalibration();
 
   return (
     <AppShell>
@@ -239,7 +297,7 @@ export default function AssessmentPage() {
             <div className="flex justify-end pt-4">
               <button
                 type="button"
-                onClick={() => setStage("quiz")}
+                onClick={handleStartQuiz}
                 className="px-6 py-3 rounded-xl bg-primary text-white font-semibold text-sm shadow-sm hover:bg-primary-dark transition-all flex items-center gap-2"
               >
                 <span>Proceed to Objective Quiz</span>
@@ -262,9 +320,15 @@ export default function AssessmentPage() {
                 </h3>
               </div>
 
-              <div className="flex items-center gap-2 text-xs font-mono font-semibold text-amber-700 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">
+              <div
+                className={`flex items-center gap-2 text-xs font-mono font-semibold px-3 py-1.5 rounded-xl border ${
+                  timerSeconds <= 30
+                    ? "text-coral bg-red-50 border-red-200"
+                    : "text-amber-700 bg-amber-50 border-amber-200"
+                }`}
+              >
                 <Clock className="w-4 h-4" />
-                <span>Timer Active</span>
+                <span>{formatClock(timerSeconds)}</span>
               </div>
             </div>
 
@@ -311,19 +375,34 @@ export default function AssessmentPage() {
                 })}
               </div>
 
-              <div className="flex items-center justify-between pt-4 border-t border-slate-100">
-                <span className="text-xs text-ink-500">
-                  {Object.keys(selectedAnswers).length} of {questions.length} answered
-                </span>
+              <div className="flex items-center justify-between pt-4 border-t border-slate-100 gap-2">
+                <div className="flex items-center gap-3">
+                  {currentQuestionIndex > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCurrentQuestionIndex((i) => Math.max(0, i - 1))}
+                      className="px-4 py-2 rounded-xl bg-slate-100 text-ink-700 text-xs font-semibold hover:bg-slate-200 transition-colors"
+                    >
+                      Previous
+                    </button>
+                  )}
+                  <span className="text-xs text-ink-500">
+                    {Object.keys(selectedAnswers).length} of {questions.length} answered
+                  </span>
+                </div>
 
                 <button
                   type="button"
-                  disabled={selectedAnswers[currentQuestion.id] === undefined}
+                  disabled={selectedAnswers[currentQuestion.id] === undefined || isSubmitting}
                   onClick={handleNextQuestion}
                   className="px-6 py-2.5 rounded-xl bg-primary text-white text-xs font-semibold disabled:opacity-40 disabled:pointer-events-none hover:bg-primary-dark transition-all flex items-center gap-1.5"
                 >
                   <span>
-                    {currentQuestionIndex < questions.length - 1 ? "Next Question" : "Submit & Finish"}
+                    {isSubmitting
+                      ? "Saving..."
+                      : currentQuestionIndex < questions.length - 1
+                      ? "Next Question"
+                      : "Submit & Finish"}
                   </span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
@@ -334,49 +413,106 @@ export default function AssessmentPage() {
 
         {/* STAGE 3: Results Summary */}
         {stage === "results" && (
-          <div className="bg-white p-8 rounded-3xl border border-border shadow-sm text-center space-y-6">
-            <div className="w-16 h-16 rounded-full bg-teal-soft text-teal mx-auto flex items-center justify-center">
-              <Award className="w-8 h-8" />
+          <div className="space-y-6">
+            <div className="bg-white p-8 rounded-3xl border border-border shadow-sm text-center space-y-6">
+              <div className="w-16 h-16 rounded-full bg-teal-soft text-teal mx-auto flex items-center justify-center">
+                <Award className="w-8 h-8" />
+              </div>
+
+              <div className="space-y-2">
+                <h2 className="font-heading font-extrabold text-2xl text-ink-900">
+                  Diagnostic Assessment Complete!
+                </h2>
+                <p className="text-xs sm:text-sm text-ink-500 max-w-md mx-auto">
+                  Your measured skill levels and confidence calibration profile have been saved to Supabase and the mathematical scoring engine.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 max-w-md mx-auto text-xs text-ink-700 text-left space-y-2">
+                <div className="flex justify-between">
+                  <span>Quiz Accuracy:</span>
+                  <strong className="font-mono">
+                    {correctCount}/{questions.length} correct
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>Updated Readiness Score:</span>
+                  <strong className="font-mono text-primary">{latestReadiness.readinessScore}%</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>Confidence Calibration:</span>
+                  <strong className="font-mono text-teal">{latestCalibration.calibrationScore}/100</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>Benchmark Role:</span>
+                  <strong className="font-mono">{currentRole.title}</strong>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row justify-center gap-3 pt-2">
+                <Link
+                  href="/readiness"
+                  className="px-6 py-3 rounded-xl bg-primary text-white font-semibold text-xs shadow-sm hover:bg-primary-dark transition-all flex items-center justify-center gap-1.5"
+                >
+                  <span>Inspect Gap Analysis Report</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+                <Link
+                  href="/calibration"
+                  className="px-6 py-3 rounded-xl bg-slate-100 text-ink-900 font-semibold text-xs hover:bg-slate-200 transition-all flex items-center justify-center gap-1.5"
+                >
+                  <span>Check Confidence Calibration</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setStage("self-rate")}
+                  className="px-5 py-3 rounded-xl border border-border text-ink-700 font-semibold text-xs hover:bg-slate-50 transition-all flex items-center justify-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Retake</span>
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-2">
-              <h2 className="font-heading font-extrabold text-2xl text-ink-900">
-                Diagnostic Assessment Complete!
-              </h2>
-              <p className="text-xs sm:text-sm text-ink-500 max-w-md mx-auto">
-                Your measured skill levels and confidence calibration profile have been updated in the mathematical scoring engine.
-              </p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 max-w-md mx-auto text-xs text-ink-700 text-left space-y-2">
-              <div className="flex justify-between">
-                <span>Validated Questions:</span>
-                <strong className="font-mono">{questions.length}/{questions.length}</strong>
+            {/* Per-question explanation breakdown */}
+            <div className="bg-white p-6 rounded-3xl border border-border shadow-sm space-y-4">
+              <h3 className="font-heading font-bold text-base text-ink-900">
+                Question-by-Question Review
+              </h3>
+              <div className="space-y-3">
+                {questions.map((q, idx) => {
+                  const chosenIdx = selectedAnswers[q.id];
+                  const isRight = chosenIdx === q.correctIndex;
+                  return (
+                    <div
+                      key={q.id}
+                      className={`p-4 rounded-2xl border text-xs space-y-1.5 ${
+                        isRight
+                          ? "bg-teal-soft/30 border-teal-200"
+                          : "bg-red-50/50 border-red-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-ink-900">
+                          Q{idx + 1}. {q.skillName}
+                        </span>
+                        <span
+                          className={`font-mono font-bold ${
+                            isRight ? "text-teal" : "text-coral"
+                          }`}
+                        >
+                          {isRight ? "Correct" : "Needs Review"}
+                        </span>
+                      </div>
+                      <p className="text-ink-700">{q.question}</p>
+                      <p className="text-ink-500">
+                        Correct answer: <strong className="text-ink-900">{q.options[q.correctIndex]}</strong>
+                      </p>
+                      <p className="text-ink-600 italic">{q.explanation}</p>
+                    </div>
+                  );
+                })}
               </div>
-              <div className="flex justify-between">
-                <span>Benchmark Role:</span>
-                <strong className="font-mono">{currentRole.title}</strong>
-              </div>
-              <div className="flex justify-between text-teal">
-                <span>Calculated via:</span>
-                <strong>Deck Slide 7 &amp; 10 Engine</strong>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row justify-center gap-3 pt-2">
-              <Link
-                href="/readiness"
-                className="px-6 py-3 rounded-xl bg-primary text-white font-semibold text-xs shadow-sm hover:bg-primary-dark transition-all flex items-center justify-center gap-1.5"
-              >
-                <span>Inspect Gap Analysis Report</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                href="/calibration"
-                className="px-6 py-3 rounded-xl bg-slate-100 text-ink-900 font-semibold text-xs hover:bg-slate-200 transition-all flex items-center justify-center gap-1.5"
-              >
-                <span>Check Confidence Calibration</span>
-              </Link>
             </div>
           </div>
         )}

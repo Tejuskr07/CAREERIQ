@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { ScoreDelta } from "@/components/ui/ScoreDelta";
@@ -30,6 +30,19 @@ export default function WhatIfPage() {
 
   const initialSkillLevel = ratings[activeSkillId]?.measured ?? 40;
   const [simulatedLevel, setSimulatedLevel] = useState<number>(initialSkillLevel);
+
+  // Sync active skill and baseline when target role changes or Supabase ratings hydrate
+  useEffect(() => {
+    const validIds = currentRole.skills.map((s) => s.id);
+    const nextSkillId = validIds.includes(activeSkillId)
+      ? activeSkillId
+      : currentRole.skills[0]?.id || "sql";
+    if (nextSkillId !== activeSkillId) {
+      setActiveSkillId(nextSkillId);
+    }
+    setSimulatedLevel(ratings[nextSkillId]?.measured ?? 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentRole.id, ratings]);
 
   // Run simulation
   const simulation = simulateSkillChange(

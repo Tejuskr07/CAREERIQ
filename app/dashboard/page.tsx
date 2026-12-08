@@ -35,12 +35,25 @@ export default function DashboardPage() {
     completedTaskIds,
     toggleTaskCompletion,
     assessmentHistory,
+    assessmentCompleted,
+    extractedSkills,
   } = useStudentStore();
 
   const currentRole = getCurrentRole();
   const readiness = getReadiness();
   const calibration = getCalibration();
   const allTasks = getAllTasks();
+
+  const hasHistory = assessmentHistory.length > 0;
+  const recentDelta =
+    assessmentHistory.length >= 2
+      ? readiness.readinessScore - assessmentHistory[assessmentHistory.length - 1].score
+      : hasHistory
+      ? readiness.readinessScore - assessmentHistory[0].score
+      : 0;
+  const overallLift = hasHistory
+    ? readiness.readinessScore - assessmentHistory[0].score
+    : 0;
 
   // Generate today's roadmap based on budget
   const roadmap = generateGreedyRoadmap(
@@ -52,6 +65,7 @@ export default function DashboardPage() {
       selfStudyMinutes: selfStudyBudgetMinutes,
     }
   );
+  const safeTotalBudget = Math.max(1, roadmap.totalBudgetMinutes);
 
   return (
     <AppShell>
@@ -90,6 +104,45 @@ export default function DashboardPage() {
           </div>
         </div>
 
+        {/* Onboarding / Diagnostic Prompt for New Students */}
+        {(!assessmentCompleted || extractedSkills.length === 0) && (
+          <div className="p-5 rounded-3xl bg-primary-soft/60 border border-primary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-2xl bg-primary text-white shrink-0">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5">
+                <h2 className="font-heading font-bold text-sm text-ink-900">
+                  {extractedSkills.length === 0
+                    ? "Finish your onboarding setup to personalize your baseline"
+                    : "Take the timed diagnostic quiz to verify your readiness"}
+                </h2>
+                <p className="text-xs text-ink-600">
+                  {extractedSkills.length === 0
+                    ? "Pick your target role, parse your resume, and set your daily study minutes."
+                    : "Your current profile is using your onboarding baseline. Complete the quiz for calibrated accuracy."}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {extractedSkills.length === 0 && (
+                <Link
+                  href="/onboarding"
+                  className="px-4 py-2 rounded-xl bg-white border border-border text-ink-900 text-xs font-semibold hover:bg-slate-50 transition-colors"
+                >
+                  Run Onboarding
+                </Link>
+              )}
+              <Link
+                href="/assessment"
+                className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-primary-dark transition-colors"
+              >
+                Start Diagnostic Quiz
+              </Link>
+            </div>
+          </div>
+        )}
+
         {/* Top Metric Cards Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Main Hero Readiness Gauge Card */}
@@ -103,7 +156,10 @@ export default function DashboardPage() {
                   {currentRole.title}
                 </h3>
               </div>
-              <ScoreDelta delta={4} label="vs last week" />
+              <ScoreDelta
+                delta={recentDelta}
+                label={hasHistory ? "since baseline" : "baseline"}
+              />
             </div>
 
             <div className="py-6 flex justify-center">
@@ -139,7 +195,9 @@ export default function DashboardPage() {
                   </p>
                 </div>
                 <span className="text-xs font-mono font-semibold text-teal bg-teal-soft px-2.5 py-1 rounded-full">
-                  +18% Overall Lift
+                  {hasHistory
+                    ? `${overallLift >= 0 ? "+" : ""}${overallLift}% Overall Lift`
+                    : `Baseline ${readiness.readinessScore}%`}
                 </span>
               </div>
 
@@ -244,11 +302,11 @@ export default function DashboardPage() {
               <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden flex">
                 <div
                   className="bg-purple-500 h-full"
-                  style={{ width: `${(roadmap.classUsedMinutes / roadmap.totalBudgetMinutes) * 100}%` }}
+                  style={{ width: `${(roadmap.classUsedMinutes / safeTotalBudget) * 100}%` }}
                 />
                 <div
                   className="bg-blue-500 h-full"
-                  style={{ width: `${(roadmap.selfStudyUsedMinutes / roadmap.totalBudgetMinutes) * 100}%` }}
+                  style={{ width: `${(roadmap.selfStudyUsedMinutes / safeTotalBudget) * 100}%` }}
                 />
               </div>
             </div>

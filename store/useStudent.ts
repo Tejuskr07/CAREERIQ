@@ -24,6 +24,23 @@ export interface StudentSkillRatingMap {
   };
 }
 
+export interface CompleteOnboardingPayload {
+  selectedRoleId: string;
+  resumeText: string;
+  extractedSkills: string[];
+  matchedSkillLevels: Record<string, number>;
+  classBudgetMinutes: number;
+  selfStudyBudgetMinutes: number;
+}
+
+export interface UpdateProfilePayload {
+  fullName: string;
+  usn: string;
+  classSection: string;
+  classBudgetMinutes: number;
+  selfStudyBudgetMinutes: number;
+}
+
 export interface StudentState {
   // Auth & Supabase sync metadata
   userId: string | null;
@@ -66,11 +83,14 @@ export interface StudentState {
   updateSkillRating: (skillId: string, measured: number, self?: number) => void;
   setSelfRating: (skillId: string, self: number) => void;
   setMeasuredRating: (skillId: string, measured: number) => void;
+  setMeasuredRatingsBatch: (updates: Record<string, number>) => Promise<void>;
   setTimeBudgets: (classMin: number, selfStudyMin: number) => void;
   setCustomResumeText: (text: string, extractedSkills: string[]) => void;
+  completeOnboarding: (payload: CompleteOnboardingPayload) => Promise<{ ok: boolean; error?: string }>;
+  updateProfileDetails: (payload: UpdateProfilePayload) => Promise<{ ok: boolean; error?: string }>;
   toggleTaskCompletion: (taskId: string) => void;
   recordQuizAnswer: (questionId: string, answerIndex: number) => void;
-  completeAssessment: (answers?: Record<string, number>) => void;
+  completeAssessment: (answers?: Record<string, number>) => Promise<void>;
   resetToDefaults: () => void;
 
   // Computed getters
@@ -120,7 +140,7 @@ export const useStudentStore = create<StudentState>()(
       ratings: DEFAULT_RATINGS,
       completedTaskIds: [],
       quizAnswers: {},
-      assessmentCompleted: true,
+      assessmentCompleted: false,
       assessmentHistory: [],
       rolesCatalog: rolesData as RoleDefinition[],
       tasksCatalog: tasksData as LearningTask[],
@@ -137,25 +157,6 @@ export const useStudentStore = create<StudentState>()(
             return;
           }
 
-          let resolvedRatings = snapshot.ratings;
-          if (!resolvedRatings) {
-            // Migrate any locally configured ratings into Postgres on first sign-in
-            const localState = get();
-            resolvedRatings =
-              Object.keys(localState.ratings).length > 0
-                ? localState.ratings
-                : DEFAULT_RATINGS;
-            await upsertSkillRatingsBatch(snapshot.userId, resolvedRatings);
-
-            if (localState.completedTaskIds.length > 0) {
-              await Promise.all(
-                localState.completedTaskIds.map((tid) =>
-                  toggleTaskCompletionInDb(snapshot.userId, tid, true)
-                )
-              );
-            }
-          }
-
           set({
             userId: snapshot.userId,
             userEmail: snapshot.email,
@@ -167,12 +168,9 @@ export const useStudentStore = create<StudentState>()(
             classBudgetMinutes: snapshot.classBudgetMinutes,
             selfStudyBudgetMinutes: snapshot.selfStudyBudgetMinutes,
             customResumeText: snapshot.customResumeText,
-            extractedSkills:
-              snapshot.extractedSkills.length > 0
-                ? snapshot.extractedSkills
-                : get().extractedSkills,
+            extractedSkills: snapshot.extractedSkills,
             assessmentCompleted: snapshot.assessmentCompleted,
-            ratings: resolvedRatings,
+            ratings: snapshot.ratings ?? {},
             completedTaskIds: snapshot.completedTaskIds,
             rolesCatalog: snapshot.rolesCatalog ?? (rolesData as RoleDefinition[]),
             tasksCatalog: snapshot.tasksCatalog ?? (tasksData as LearningTask[]),
@@ -191,6 +189,19 @@ export const useStudentStore = create<StudentState>()(
           userId: null,
           userEmail: null,
           userRole: "student",
+          classSection: "BCS506-A",
+          studentName: "Aarav Sharma",
+          studentUsn: "1BY23CS042",
+          selectedRoleId: "data-analyst",
+          customResumeText: "",
+          extractedSkills: [],
+          classBudgetMinutes: 45,
+          selfStudyBudgetMinutes: 60,
+          ratings: DEFAULT_RATINGS,
+          completedTaskIds: [],
+          quizAnswers: {},
+          assessmentCompleted: false,
+          assessmentHistory: [],
           isHydrated: false,
           isHydrating: false,
         }),
@@ -255,6 +266,26 @@ export const useStudentStore = create<StudentState>()(
         }
       },
 
+      setMeasuredRatingsBatch: async (updates: Record<string, number>) => {
+        const currentRatings = get().ratings;
+        const nextRatings: StudentSkillRatingMap = { ...currentRatings };
+        const changedSubset: StudentSkillRatingMap = {};
+
+        for (const [skillId, measured] of Object.entries(updates)) {
+          const clamped = Math.max(0, Math.min(100, Math.round(measured)));
+          const existingSelf = currentRatings[skillId]?.self ?? clamped;
+          const entry = { measured: clamped, self: existingSelf };
+          nextRatings[skillId] = entry;
+          changedSubset[skillId] = entry;
+        }
+
+        set({ ratings: nextRatings });
+        const userId = get().userId;
+        if (userId) {
+          await upsertSkillRatingsBatch(userId, changedSubset);
+        }
+      },
+
       setTimeBudgets: (classMin: number, selfStudyMin: number) => {
         set({ classBudgetMinutes: classMin, selfStudyBudgetMinutes: selfStudyMin });
         const userId = get().userId;
@@ -275,6 +306,106 @@ export const useStudentStore = create<StudentState>()(
             extracted_skills: extractedSkills,
           });
         }
+      },
+
+      completeOnboarding: async (payload: CompleteOnboardingPayload) => {
+        if (!get().userId) {
+          await get().hydrateFromSupabase(true);
+        }
+
+        const currentRatings = get().ratings;
+        const allRoles = get().rolesCatalog;
+        const targetRole =
+          allRoles.find((r) => r.id === payload.selectedRoleId) ?? allRoles[0];
+
+        // Seed baseline skill ratings from parsed resume without overwriting higher assessed skills
+        const nextRatings: StudentSkillRatingMap = { ...currentRatings };
+        const newRatingsToPersist: StudentSkillRatingMap = {};
+
+        for (const [skillId, parsedLevel] of Object.entries(payload.matchedSkillLevels)) {
+          const existing = currentRatings[skillId];
+          if (!existing || !get().assessmentCompleted) {
+            const measured = Math.max(existing?.measured ?? 0, parsedLevel);
+            const self = Math.max(existing?.self ?? 0, parsedLevel);
+            nextRatings[skillId] = { measured, self };
+            newRatingsToPersist[skillId] = { measured, self };
+          }
+        }
+
+        if (targetRole) {
+          for (const skill of targetRole.skills) {
+            if (!nextRatings[skill.id]) {
+              nextRatings[skill.id] = { measured: 20, self: 25 };
+              newRatingsToPersist[skill.id] = { measured: 20, self: 25 };
+            }
+          }
+        }
+
+        set({
+          selectedRoleId: payload.selectedRoleId,
+          customResumeText: payload.resumeText,
+          extractedSkills: payload.extractedSkills,
+          classBudgetMinutes: payload.classBudgetMinutes,
+          selfStudyBudgetMinutes: payload.selfStudyBudgetMinutes,
+          ratings: nextRatings,
+        });
+
+        const userId = get().userId;
+        if (!userId) {
+          return { ok: false, error: "Not signed in. Please log in to save your onboarding." };
+        }
+
+        const [profileRes, ratingsRes] = await Promise.all([
+          syncProfileFields(userId, {
+            selected_role_id: payload.selectedRoleId,
+            custom_resume_text: payload.resumeText,
+            extracted_skills: payload.extractedSkills,
+            class_budget_minutes: payload.classBudgetMinutes,
+            self_study_budget_minutes: payload.selfStudyBudgetMinutes,
+          }),
+          Object.keys(newRatingsToPersist).length > 0
+            ? upsertSkillRatingsBatch(userId, newRatingsToPersist)
+            : Promise.resolve({ error: null }),
+        ]);
+
+        const err = profileRes.error ?? ratingsRes.error;
+        if (err) {
+          return { ok: false, error: err };
+        }
+        return { ok: true };
+      },
+
+      updateProfileDetails: async (payload: UpdateProfilePayload) => {
+        if (!get().userId) {
+          await get().hydrateFromSupabase(true);
+        }
+
+        const trimmedName = payload.fullName.trim() || "Student";
+        const normalizedUsn = payload.usn.trim().toUpperCase() || "UNASSIGNED";
+        const trimmedSection = payload.classSection.trim() || "BCS506-A";
+
+        set({
+          studentName: trimmedName,
+          studentUsn: normalizedUsn,
+          classSection: trimmedSection,
+          classBudgetMinutes: payload.classBudgetMinutes,
+          selfStudyBudgetMinutes: payload.selfStudyBudgetMinutes,
+        });
+
+        const userId = get().userId;
+        if (!userId) {
+          return { ok: false, error: "Not signed in." };
+        }
+
+        const { error } = await syncProfileFields(userId, {
+          full_name: trimmedName,
+          usn: normalizedUsn === "UNASSIGNED" ? null : normalizedUsn,
+          class_section: trimmedSection,
+          class_budget_minutes: payload.classBudgetMinutes,
+          self_study_budget_minutes: payload.selfStudyBudgetMinutes,
+        });
+
+        return error ? { ok: false, error } : { ok: true };
       },
 
       toggleTaskCompletion: (taskId: string) => {
@@ -298,7 +429,7 @@ export const useStudentStore = create<StudentState>()(
           },
         })),
 
-      completeAssessment: (answers?: Record<string, number>) => {
+      completeAssessment: async (answers?: Record<string, number>) => {
         const mergedAnswers = answers ?? get().quizAnswers;
         const readiness = get().getReadiness();
         const calibration = get().getCalibration();
@@ -318,14 +449,16 @@ export const useStudentStore = create<StudentState>()(
 
         const userId = get().userId;
         if (userId) {
-          void syncProfileFields(userId, { assessment_completed: true });
-          void recordAssessmentAttemptInDb(
-            userId,
-            roleId,
-            readiness.readinessScore,
-            calibration.calibrationScore,
-            mergedAnswers
-          );
+          await Promise.all([
+            syncProfileFields(userId, { assessment_completed: true }),
+            recordAssessmentAttemptInDb(
+              userId,
+              roleId,
+              readiness.readinessScore,
+              calibration.calibrationScore,
+              mergedAnswers
+            ),
+          ]);
         }
       },
 
